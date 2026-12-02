@@ -1,0 +1,86 @@
+name: Verify the universal Release app on Sequoia
+on:
+  push:
+    branches: [verify/sequoia-runtime]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal Release with Xcode 27.2
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+        run: |
+          xcodebuild -quiet -project Shatl.xcodeproj -scheme Shatl -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build
+          app=build/Build/Products/Release/Shatl.app
+          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/Shatl"
+          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 15.0
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/ci-app.zip"
+      - name: Transfer the bundle to the two test runners
+        uses: actions/upload-artifact@v4
+        with:
+          name: sequoia-test-input
+          path: ${{ runner.temp }}/ci-app.zip
+          retention-days: 1
+
+  launch:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x86_64
+          - runner: macos-15
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sequoia-test-input
+      - name: Launch the Release app and wait for an application window
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          sw_vers
+          uname -m
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 15
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          ditto -x -k ci-app.zip "$RUNNER_TEMP/launch"
+          app="$RUNNER_TEMP/launch/Shatl.app"
+          codesign --verify --deep --strict "$app"
+          cat > "$RUNNER_TEMP/check-window.swift" <<'SWIFT'
+          import AppKit
+          import CoreGraphics
+          let pid = pid_t(CommandLine.arguments[1])!
+          let deadline = Date().addingTimeInterval(45)
+          while Date() < deadline {
+              guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
+                  fatalError("Shatl terminated during startup")
+              }
+              let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+              if app.isFinishedLaunching, windows.contains(where: {
+                  guard $0[kCGWindowOwnerPID as String] as? Int32 == pid,
+                        $0[kCGWindowLayer as String] as? Int == 0,
+                        let bounds = $0[kCGWindowBounds as String] as? [String: CGFloat]
+                  else { return false }
+                  return bounds["Width", default: 0] > 200 && bounds["Height", default: 0] > 100
+              }) {
+                  print("Shatl finished launching and created its window")
+                  exit(0)
+              }
+              RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+          }
+          fatalError("Shatl did not create an application window within 45 seconds")
+          SWIFT
+          swiftc "$RUNNER_TEMP/check-window.swift" -o "$RUNNER_TEMP/check-window"
+          "$app/Contents/MacOS/Shatl" > "$RUNNER_TEMP/shatl.log" 2>&1 &
+          pid=$!
+          trap 'cat "$RUNNER_TEMP/shatl.log"; kill "$pid" 2>/dev/null || true' EXIT
+          "$RUNNER_TEMP/check-window" "$pid"
