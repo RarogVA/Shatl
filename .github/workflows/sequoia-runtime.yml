@@ -17,7 +17,8 @@ jobs:
         run: |
           xcodebuild -quiet -project Shatl.xcodeproj -scheme Shatl -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build
           app=build/Build/Products/Release/Shatl.app
-          lipo "$app/Contents/MacOS/Shatl" -verify_arch x86_64 arm64
+          archs=$(lipo -archs "$app/Contents/MacOS/Shatl")
+          for arch in arm64 x86_64; do echo "$archs" | grep -qw "$arch"; done
           test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 15.0
           codesign --verify --deep --strict "$app"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/ci-app.zip"
