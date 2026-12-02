@@ -1,7 +1,7 @@
 # Vendored Artifacts
 
 The static libraries are vendored for `arm64` and `x86_64`. Paths below use
-`<arch>` for the target architecture.
+`<arch>` for the target architecture. Both sets of archives target macOS 15.0.
 
 ## libtorrent
 

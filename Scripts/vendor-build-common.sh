@@ -7,7 +7,7 @@ case "${ARCH}" in
   arm64|x86_64) ;;
   *) echo "Unsupported macOS architecture: ${ARCH}" >&2; exit 1 ;;
 esac
-export MACOSX_DEPLOYMENT_TARGET=26.0
+export MACOSX_DEPLOYMENT_TARGET=15.0
 
 # Both architectures share this cache. Publish only a complete download.
 download_source_archive() {
