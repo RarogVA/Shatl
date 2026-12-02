@@ -4,7 +4,7 @@
 
 # Shatl
 
-**A lightweight, open-source BitTorrent client built for Apple Silicon Macs.**
+**A lightweight, open-source BitTorrent client for macOS.**
 
 Choose files before a download begins, tune performance without touching engine
 settings, and follow progress without unnecessary visual noise.
@@ -14,7 +14,7 @@ settings, and follow progress without unnecessary visual noise.
 [View update history](https://github.com/mamontov-design/Shatl/releases)
 
 ![macOS 26 or later](https://img.shields.io/badge/macOS-26%2B-111111?logo=apple)
-![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-required-111111)
+![Apple Silicon and Intel](https://img.shields.io/badge/Mac-Apple%20Silicon%20%7C%20Intel-111111)
 ![Swift](https://img.shields.io/badge/Swift-SwiftUI-F05138?logo=swift&logoColor=white)
 ![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-6E56CF)
 
@@ -48,7 +48,8 @@ session between launches, including downloads that need attention.
 
 Download the disk image from the
 [latest release](https://github.com/mamontov-design/Shatl/releases/latest),
-open it, and drag Shatl to the Applications folder.
+open it, and drag Shatl to the Applications folder. The 1.0.6 disk image is
+for Apple Silicon. Intel users can build this revision from source.
 
 Shatl is not signed with an Apple Developer ID or notarized, so macOS blocks
 the first launch. Click **Done** in the warning, open
@@ -58,7 +59,7 @@ delivered in the app through [Sparkle](https://sparkle-project.org/).
 
 ## Requirements
 
-- Apple Silicon Mac
+- Apple Silicon or Intel Mac
 - macOS 26 or later
 
 Building from source additionally requires Xcode 27 or later.
@@ -69,12 +70,23 @@ Building from source additionally requires Xcode 27 or later.
 2. Open `Shatl.xcodeproj` in Xcode 27 or later.
 3. Select the `Shatl` scheme and build for **My Mac**.
 
-Prebuilt arm64 dependencies are stored in `Vendor/Artifacts`. To rebuild them,
-run:
+To build a universal Release app on an Apple Silicon Mac with Xcode 27, run
 
 ```sh
-Scripts/build-openssl.sh
-Scripts/build-libtorrent.sh
+xcodebuild -project Shatl.xcodeproj -scheme Shatl -configuration Release \
+  -destination 'generic/platform=macOS' -derivedDataPath build
+lipo -archs build/Build/Products/Release/Shatl.app/Contents/MacOS/Shatl
+```
+
+The executable contains `arm64` and `x86_64`. Prebuilt static libraries for
+both architectures are in `Vendor/Artifacts`. To rebuild them, install CMake
+and Ninja and run the scripts for each architecture:
+
+```sh
+for arch in arm64 x86_64; do
+  ARCH="$arch" Scripts/build-openssl.sh
+  ARCH="$arch" Scripts/build-libtorrent.sh
+done
 ```
 
 ## Privacy
