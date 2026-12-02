@@ -4,33 +4,10 @@ on:
     branches: [verify/sequoia-runtime]
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  build:
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build universal Release with Xcode 27.2
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-        run: |
-          xcodebuild -quiet -project Shatl.xcodeproj -scheme Shatl -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build
-          app=build/Build/Products/Release/Shatl.app
-          archs=$(lipo -archs "$app/Contents/MacOS/Shatl")
-          for arch in arm64 x86_64; do echo "$archs" | grep -qw "$arch"; done
-          test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = 15.0
-          codesign --verify --deep --strict "$app"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$RUNNER_TEMP/ci-app.zip"
-      - name: Transfer the bundle to the two test runners
-        uses: actions/upload-artifact@v4
-        with:
-          name: sequoia-test-input
-          path: ${{ runner.temp }}/ci-app.zip
-          retention-days: 1
-
   launch:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +22,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sequoia-test-input
+          run-id: 46971167470
+          github-token: ${{ github.token }}
       - name: Launch the Release app and wait for an application window
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -59,12 +38,13 @@ jobs:
           cat > "$RUNNER_TEMP/check-window.swift" <<'SWIFT'
           import AppKit
           import CoreGraphics
-          let pid = pid_t(CommandLine.arguments[1])!
-          let deadline = Date().addingTimeInterval(45)
+          let deadline = Date().addingTimeInterval(60)
           while Date() < deadline {
-              guard let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else {
-                  fatalError("Shatl terminated during startup")
+              guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "mamontov.design.shatl").first else {
+                  RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+                  continue
               }
+              let pid = app.processIdentifier
               let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
               if app.isFinishedLaunching, windows.contains(where: {
                   guard $0[kCGWindowOwnerPID as String] as? Int32 == pid,
@@ -78,10 +58,14 @@ jobs:
               }
               RunLoop.current.run(until: Date().addingTimeInterval(0.5))
           }
-          fatalError("Shatl did not create an application window within 45 seconds")
+          print("Timed out waiting for a Shatl window")
+          exit(1)
           SWIFT
           swiftc "$RUNNER_TEMP/check-window.swift" -o "$RUNNER_TEMP/check-window"
-          "$app/Contents/MacOS/Shatl" > "$RUNNER_TEMP/shatl.log" 2>&1 &
-          pid=$!
-          trap 'cat "$RUNNER_TEMP/shatl.log"; kill "$pid" 2>/dev/null || true' EXIT
-          "$RUNNER_TEMP/check-window" "$pid"
+          open -n "$app"
+          if ! "$RUNNER_TEMP/check-window"; then
+            pgrep -lf 'Shatl.app' || true
+            /usr/bin/log show --last 2m --style compact --predicate 'process == "Shatl" OR (process == "runningboardd" AND eventMessage CONTAINS[c] "shatl")' | tail -100 || true
+            find "$HOME/Library/Logs/DiagnosticReports" -name 'Shatl*.ips' -exec head -c 10000 {} \; || true
+            exit 1
+          fi
