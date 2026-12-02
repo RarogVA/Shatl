@@ -49,7 +49,8 @@ session between launches, including downloads that need attention.
 Download the disk image from the
 [latest release](https://github.com/mamontov-design/Shatl/releases/latest),
 open it, and drag Shatl to the Applications folder. The 1.0.6 disk image is
-for Apple Silicon. Intel users can build this revision from source.
+for Apple Silicon. To run this revision on Intel, build the universal app
+on an Apple Silicon Mac using the instructions below.
 
 Shatl is not signed with an Apple Developer ID or notarized, so macOS blocks
 the first launch. Click **Done** in the warning, open
@@ -59,8 +60,8 @@ delivered in the app through [Sparkle](https://sparkle-project.org/).
 
 ## Requirements
 
-- Apple Silicon or Intel Mac
-- macOS 26 or later
+- Apple Silicon Mac running macOS 26 or later, or
+- Intel Mac running macOS Tahoe 26
 
 Building from source additionally requires Xcode 27 or later.
 
